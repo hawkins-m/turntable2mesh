@@ -11,7 +11,7 @@ Along the way it produces:
 
 - masks that cut out the backdrop **and** the turntable (BiRefNet + SAM 2, a few clicks per ring)
 - one consistent colour treatment across the whole set (no per-frame auto adjustments)
-- a list of the few frames that need a human, and tools to fix them
+- a list of the few frames that need user intervention, and tools to fix them
 - a solved COLMAP sparse model, checked against quality gates
 - exports for Brush, OpenMVS, PhotoCatch, RealityScan and archival
 
