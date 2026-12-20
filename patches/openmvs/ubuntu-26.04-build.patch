@@ -1,0 +1,51 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+This patch modifies OpenMVS (https://github.com/cdcseacave/openMVS), which is licensed under the
+GNU Affero General Public License, version 3 or any later version. The patch is distributed under
+the same licence (full text: LICENSE in this folder), not under the Apache-2.0 licence of the rest
+of turntable2mesh.
+Applies to OpenMVS v2.4.0 (upstream commit 5221549) as described in README.md; git apply and patch
+ignore these lines above the first diff.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6d8a46e..2f85ec9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -235,7 +235,7 @@ if(OpenMVS_USE_PYTHON)
+ 	endif()
+ endif()
+ 
+-FIND_PACKAGE(Boost REQUIRED COMPONENTS iostreams program_options system serialization OPTIONAL_COMPONENTS ${Boost_EXTRA_COMPONENTS})
++FIND_PACKAGE(Boost REQUIRED COMPONENTS iostreams program_options serialization OPTIONAL_COMPONENTS ${Boost_EXTRA_COMPONENTS})
+ if(Boost_FOUND)
+ 	ADD_DEFINITIONS(${Boost_DEFINITIONS})
+ 	LIST(APPEND OpenMVS_EXTRA_LIBS ${Boost_LIBRARIES})
+diff --git a/libs/Common/Types.inl b/libs/Common/Types.inl
+index 5f41949..9a095cc 100644
+--- a/libs/Common/Types.inl
++++ b/libs/Common/Types.inl
+@@ -3106,10 +3106,12 @@ static bool SaveImage(const cv::Mat& img, const String& fileName)
+ 		compression_params.push_back(cv::IMWRITE_JPEG_QUALITY);
+ 		compression_params.push_back(95);
+ 	} else
++#if CV_VERSION_MAJOR > 4 || (CV_VERSION_MAJOR == 4 && CV_VERSION_MINOR >= 11)
+ 	if (ext == ".jxl") {
+ 		compression_params.push_back(cv::IMWRITE_JPEGXL_QUALITY);
+ 		compression_params.push_back(95);
+ 	} else
++#endif
+ 	if (ext == ".pfm") {
+ 		if (img.depth() != CV_32F)
+ 			return false;
+diff --git a/libs/IO/CMakeLists.txt b/libs/IO/CMakeLists.txt
+index 7aa172f..3d0b11f 100644
+--- a/libs/IO/CMakeLists.txt
++++ b/libs/IO/CMakeLists.txt
+@@ -1,7 +1,7 @@
+ # Macro to check pkg-config modules and produce a full-path library list
+ macro(pkg_check_modules_fullpath_libs PREFIX MODULE_NAME)
+ 	# Call pkg_check_modules
+-	pkg_check_modules(${PREFIX} REQUIRED IMPORTED_TARGET ${MODULE_NAME})
++	pkg_check_modules(${PREFIX} QUIET IMPORTED_TARGET ${MODULE_NAME})
+ 	if(${PREFIX}_FOUND)
+ 		set(${PREFIX}_FULLPATH_LIBRARIES "" PARENT_SCOPE)
+ 		foreach(lib ${${PREFIX}_LIBRARIES})

@@ -1,0 +1,11 @@
+# An example preset for `turntable2mesh run <project> --preset colmap-and-mesh`.
+# Copy it to ~/.config/turntable2mesh/presets/ and edit it there; presets live outside the repo.
+# Settings resolve in this order, later winning: the repo's defaults, this preset, the project's
+# project.toml [params.<section>], then `--set target.key=value` on the command line.
+# `turntable2mesh presets` lists the presets and the targets.
+
+description = "COLMAP export and an OpenMVS textured mesh"
+targets = ["colmap", "mesh"]
+
+[settings.mesh]
+mask_mode = "nearest"

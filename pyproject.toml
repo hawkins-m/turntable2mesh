@@ -1,0 +1,123 @@
+[project]
+name = "turntable2mesh"
+version = "0.0.1"
+description = "Turntable photo sets in, masked + solved COLMAP projects out."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "patches/openmvs/LICENSE", "src/turntable2mesh/ml/birefnet/LICENSE-BiRefNet"]
+authors = [{ name = "Mason Hawkins" }]
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "pillow>=10",
+  "rawpy>=0.21",
+  "pyexiftool>=0.5",
+  "colour-science>=0.4",
+  "colour-checker-detection>=0.2",
+  "typer>=0.12",
+  "pydantic>=2",
+  "tomli-w>=1.0",
+  # the held-frames bundle adjustment when photos are added to a solved project (COLMAP's CLI
+  # can't hold a subset of poses); pinned to the COLMAP the CLI runs (4.1.1). BSD-3-Clause
+  "pycolmap==4.1.1",
+]
+
+[project.optional-dependencies]
+# rembg: only for the BiRefNet parity check against the ONNX export (CP4)
+parity = ["rembg[cpu]>=2.0.50"]
+# finish: the finishing stage's working mesh, UVs and colour bake (stages/finish.py). MIT
+finish = ["open3d>=0.19", "xatlas>=0.0.9"]
+
+# Installed by default (`[tool.uv] default-groups`), so a plain `uv run` or `uv sync`
+# gives the full environment, and a rebuilt venv comes back complete.
+[dependency-groups]
+# ROCm PyTorch (AMD's wheels, the exact builds the pipeline is tested with) and SAM 2
+# (pinned commit, built against that torch without its CUDA extension).
+ml = [
+  "torch==2.9.1+rocm7.2.1.lw.gitff65f5bc",
+  "torchvision==0.24.0+rocm7.2.1.gitb919bd0c",
+  "triton==3.5.1+rocm7.2.1.gita272dfa8",  # torch pins this exact build
+  "sam-2==1.0",
+  "safetensors>=0.4",
+  "matplotlib>=3.8",
+  "huggingface_hub>=0.23",
+]
+# Qt for the editor: `prompt` opens the app's Fix page (the old matplotlib picker windows were
+# retired 2026-11-22); kept so existing `--group picker` setups still work. LGPL
+picker = ["PySide6-Essentials>=6.6"]
+# The desktop app (`turntable2mesh app`): Qt widgets and offscreen tests. Not a default group:
+# `uv sync --group app`. PySide6 is LGPL-3.0 (docs/INSTALL.md); Essentials holds every module the app
+# uses (QtWidgets, QtGui, QtCore); the Addons half (WebEngine, 3D, charts) is not needed.
+app = ["PySide6-Essentials>=6.6", "pytest-qt>=4.4"]
+# pytest-qt: the window tests run on a default install (Qt itself comes with `picker`)
+dev = ["pytest>=8", "pytest-qt>=4.4", "ruff==0.17.4", "pre-commit>=3.7"]  # ruff: as .pre-commit-config.yaml
+
+[project.scripts]
+turntable2mesh = "turntable2mesh.cli:entry"
+t2m = "turntable2mesh.cli:entry"
+
+[tool.uv]
+default-groups = ["ml", "picker", "dev"]
+# ROCm wheels exist only for Linux x86_64.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# A uv-managed Python (.python-version) takes patch upgrades in place. A system Python
+# upgraded by the OS package manager makes uv delete and rebuild .venv.
+python-preference = "only-managed"
+no-build-isolation-package = ["sam-2"]
+extra-build-variables = { sam-2 = { SAM2_BUILD_CUDA = "0" } }
+
+# SAM 2 builds in the env against its torch, so uv can't read its metadata while locking:
+# this is its setup.py at the pinned commit.
+[[tool.uv.dependency-metadata]]
+name = "sam-2"
+version = "1.0"
+requires-python = ">=3.10.0"
+requires-dist = [
+  "torch>=2.5.1",
+  "torchvision>=0.20.1",
+  "numpy>=1.24.4",
+  "tqdm>=4.66.1",
+  "hydra-core>=1.3.2",
+  "iopath>=0.1.10",
+  "pillow>=9.4.0",
+]
+
+[tool.uv.sources]
+torch = { index = "rocm" }
+torchvision = { index = "rocm" }
+triton = { index = "rocm" }
+sam-2 = { git = "https://github.com/facebookresearch/sam2.git", rev = "2b90b9f5ceec907a1c18123530e92e794ad901a4" }
+
+[[tool.uv.index]]
+name = "rocm"
+url = "https://repo.radeon.com/rocm/manylinux/rocm-rel-7.2.1/"
+format = "flat"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/turntable2mesh"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]  # always test this checkout's code, never another worktree's
+# Opt-in suites: pytest -m gpu / -m models / -m integration (a later -m replaces this one).
+addopts = "-m 'not gpu and not models and not integration'"
+markers = [
+  "exiftool: needs the exiftool binary (skipped when missing)",
+  "colmap: needs the colmap binary (skipped when missing)",
+  "gpu: needs a ROCm GPU (opt-in)",
+  "models: needs downloaded model weights (opt-in)",
+  "integration: full runs on the private sample sets (opt-in, slow)",
+]

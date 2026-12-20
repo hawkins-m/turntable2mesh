@@ -1,0 +1,662 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+This patch modifies OpenMVS (https://github.com/cdcseacave/openMVS), which is licensed under the
+GNU Affero General Public License, version 3 or any later version. The patch is distributed under
+the same licence (full text: LICENSE in this folder), not under the Apache-2.0 licence of the rest
+of turntable2mesh.
+Applies to OpenMVS v2.4.0 (upstream commit 5221549) as described in README.md; git apply and patch
+ignore these lines above the first diff.
+
+diff --git a/apps/TextureMesh/TextureMesh.cpp b/apps/TextureMesh/TextureMesh.cpp
+index 5d5b52f..477dbdd 100644
+--- a/apps/TextureMesh/TextureMesh.cpp
++++ b/apps/TextureMesh/TextureMesh.cpp
+@@ -63,6 +63,7 @@ unsigned nTextureSizeMultiple;
+ unsigned nRectPackingHeuristic;
+ uint32_t nColEmpty;
+ float fSharpnessWeight;
++bool bOnDemandImages;
+ int nIgnoreMaskLabel;
+ unsigned nOrthoMapResolution;
+ unsigned nArchiveType;
+@@ -136,6 +137,7 @@ bool Application::Initialize(size_t argc, LPCTSTR* argv)
+ 		("orthographic-image-resolution", boost::program_options::value(&OPT::nOrthoMapResolution)->default_value(0), "orthographic image resolution to be generated from the textured mesh - the mesh is expected to be already geo-referenced or at least properly oriented (0 - disabled)")
+ 		("ignore-mask-label", boost::program_options::value(&OPT::nIgnoreMaskLabel)->default_value(-1), "label value to ignore in the image mask, stored in the MVS scene or next to each image with '.mask.png' extension (-1 - auto estimate mask for lens distortion, -2 - disabled)")
+ 		("max-texture-size", boost::program_options::value(&OPT::nMaxTextureSize)->default_value(8192), "maximum texture size, split it in multiple textures of this size if needed (0 - unbounded)")
++		("on-demand-images", boost::program_options::value(&OPT::bOnDemandImages)->default_value(false), "load each image only while it is needed and keep only the pixels the texture patches use (lower memory; the result equals a single-threaded run)")
+ 		;
+ 
+ 	// hidden options, allowed both on command line and
+@@ -308,7 +310,7 @@ int main(int argc, LPCTSTR* argv)
+ 	TD_TIMER_START();
+ 	if (!scene.TextureMesh(OPT::nResolutionLevel, OPT::nMinResolution, OPT::minCommonCameras, OPT::fOutlierThreshold, OPT::fRatioDataSmoothness,
+ 						   OPT::bGlobalSeamLeveling, OPT::bLocalSeamLeveling, OPT::nTextureSizeMultiple, OPT::nRectPackingHeuristic, Pixel8U(OPT::nColEmpty),
+-						   OPT::fSharpnessWeight, OPT::nIgnoreMaskLabel, OPT::nMaxTextureSize, views))
++						   OPT::fSharpnessWeight, OPT::nIgnoreMaskLabel, OPT::nMaxTextureSize, views, OPT::bOnDemandImages))
+ 		return EXIT_FAILURE;
+ 	VERBOSE("Mesh texturing completed: %u vertices, %u faces (%s)", scene.mesh.vertices.GetSize(), scene.mesh.faces.GetSize(), TD_TIMER_GET_FMT().c_str());
+ 
+diff --git a/libs/MVS/RectsBinPack.cpp b/libs/MVS/RectsBinPack.cpp
+index 3a3fef6..3f4eb29 100644
+--- a/libs/MVS/RectsBinPack.cpp
++++ b/libs/MVS/RectsBinPack.cpp
+@@ -118,7 +118,10 @@ MaxRectsBinPack::RectWIdxArr MaxRectsBinPack::Insert(RectWIdxArr& unplacedRects,
+ 			}
+ 			#pragma omp critical
+ 			{
+-				if (privBestScore1 < bestScore1 || (privBestScore1 == bestScore1 && privBestScore2 < bestScore2)) {
++				// ties go to the lowest index, as in the serial loop, so the packing does not
++				// depend on the order in which the threads arrive here
++				if (privBestScore1 < bestScore1 || (privBestScore1 == bestScore1 && (privBestScore2 < bestScore2 ||
++					(privBestScore2 == bestScore2 && privBestRectIndex != NO_IDX && privBestRectIndex < bestRectIndex)))) {
+ 					bestScore1 = privBestScore1;
+ 					bestScore2 = privBestScore2;
+ 					bestNode = privBestNode;
+@@ -1009,7 +1012,10 @@ SkylineBinPack::RectWIdxArr SkylineBinPack::Insert(RectWIdxArr& unplacedRects, L
+ 			}
+ 			#pragma omp critical
+ 			{
+-				if (privBestScore1 < bestScore1 || (privBestScore1 == bestScore1 && privBestScore2 < bestScore2)) {
++				// ties go to the lowest index, as in the serial loop, so the packing does not
++				// depend on the order in which the threads arrive here
++				if (privBestScore1 < bestScore1 || (privBestScore1 == bestScore1 && (privBestScore2 < bestScore2 ||
++					(privBestScore2 == bestScore2 && privBestRectIndex != NO_IDX && privBestRectIndex < bestRectIndex)))) {
+ 					bestScore1 = privBestScore1;
+ 					bestScore2 = privBestScore2;
+ 					bestNode = privBestNode;
+diff --git a/libs/MVS/Scene.h b/libs/MVS/Scene.h
+index dbdf655..3ce5e13 100644
+--- a/libs/MVS/Scene.h
++++ b/libs/MVS/Scene.h
+@@ -162,7 +162,7 @@ public:
+ 	// Mesh texturing
+ 	bool TextureMesh(unsigned nResolutionLevel, unsigned nMinResolution, unsigned minCommonCameras=0, float fOutlierThreshold=0.f, float fRatioDataSmoothness=0.3f,
+ 		bool bGlobalSeamLeveling=true, bool bLocalSeamLeveling=true, unsigned nTextureSizeMultiple=0, unsigned nRectPackingHeuristic=3, Pixel8U colEmpty=Pixel8U(255,127,39),
+-		float fSharpnessWeight=0.5f, int ignoreMaskLabel=-1, int maxTextureSize=0, const IIndexArr& views=IIndexArr());
++		float fSharpnessWeight=0.5f, int ignoreMaskLabel=-1, int maxTextureSize=0, const IIndexArr& views=IIndexArr(), bool bOnDemandImages=false);
+ 
+ 	#ifdef _USE_BOOST
+ 	// implement BOOST serialization
+diff --git a/libs/MVS/SceneTexture.cpp b/libs/MVS/SceneTexture.cpp
+index ac0a483..ad0f3bc 100644
+--- a/libs/MVS/SceneTexture.cpp
++++ b/libs/MVS/SceneTexture.cpp
+@@ -156,6 +156,18 @@ struct MeshTexture {
+ 		Label label; // view index
+ 		Mesh::FaceIdxArr faces; // indices of the faces contained by the patch
+ 		RectsBinPack::Rect rect; // the bounding box in the view containing the patch
++		uint32_t idxCrop; // on-demand images: the crop holding the patch's pixels (set by LoadPatchCrops)
++	};
++	typedef CLISTDEF0(uint32_t) PatchIdxArr;
++
++	// on-demand images: the pixels of one group of overlapping patch rectangles of one view,
++	// cut from the view once all patches are known (patches of a group share these pixels,
++	// as they share the view's image when every image is kept)
++	struct PatchCrop {
++		Image8U3 image; // the pixels inside box
++		cv::Rect box; // the union of the group's patch rectangles, in view coordinates
++		Label label; // view index
++		PatchIdxArr patches; // the patches of the group, in increasing order
+ 	};
+ 	typedef cList<TexturePatch,const TexturePatch&,1,1024,FIndex> TexturePatchArr;
+ 
+@@ -250,9 +262,10 @@ struct MeshTexture {
+ 	struct SampleImage {
+ 		AccumColor accumColor;
+ 		const Image8U3& image;
++		const TexCoord offset; // the origin of image in its view (on-demand crops)
+ 		const Sampler sampler;
+ 
+-		inline SampleImage(const Image8U3& _image) : image(_image), sampler() {}
++		inline SampleImage(const Image8U3& _image, const TexCoord& _offset=TexCoord(0,0)) : image(_image), offset(_offset), sampler() {}
+ 		// sample the edge with linear weights
+ 		void AddEdge(const TexCoord& p0, const TexCoord& p1) {
+ 			const TexCoord p01(p1 - p0);
+@@ -263,7 +276,9 @@ struct MeshTexture {
+ 			for (int s=0; s<nSamples; ++s) {
+ 				const float len(static_cast<float>(s) / nSamples);
+ 				const TexCoord samplePos(p0 + p01 * len);
+-				const Color color(image.sample<Sampler,Color>(sampler, samplePos));
++				// positions are found in view coordinates, as without crops, and moved by the
++				// crop's whole-pixel origin only here (exact), so the samples are the same
++				const Color color(image.sample<Sampler,Color>(sampler, samplePos-offset));
+ 				edgeAccumColor.Add(RGB2YCBCR(color), 1.f-len);
+ 			}
+ 			accumColor.Add(edgeAccumColor.Normalized(), length);
+@@ -279,7 +294,7 @@ struct MeshTexture {
+ 
+ 
+ public:
+-	MeshTexture(Scene& _scene, unsigned _nResolutionLevel=0, unsigned _nMinResolution=640);
++	MeshTexture(Scene& _scene, unsigned _nResolutionLevel=0, unsigned _nMinResolution=640, bool _bOnDemandImages=false);
+ 	~MeshTexture();
+ 
+ 	void ListVertexFaces();
+@@ -298,7 +313,26 @@ public:
+ 	void CreateSeamVertices();
+ 	void GlobalSeamLeveling();
+ 	void LocalSeamLeveling();
+-	void GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLeveling, unsigned nTextureSizeMultiple, unsigned nRectPackingHeuristic, Pixel8U colEmpty, float fSharpnessWeight, int maxTextureSize);
++	bool GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLeveling, unsigned nTextureSizeMultiple, unsigned nRectPackingHeuristic, Pixel8U colEmpty, float fSharpnessWeight, int maxTextureSize);
++
++	// on-demand images
++	bool LoadPatchCrops(bool bLocalSeamLeveling);
++	// the pixels holding a patch and the offset of their origin in the patch's view
++	// (the view's image and (0,0) when every image is kept)
++	inline Image8U3& PatchPixels(const TexturePatch& texturePatch, TexCoord& offset) {
++		if (bOnDemandImages) {
++			const PatchCrop& crop = patchCrops[texturePatch.idxCrop];
++			offset = TexCoord(crop.box.tl());
++			return const_cast<Image8U3&>(crop.image);
++		}
++		offset = TexCoord(0, 0);
++		return images[texturePatch.label].image;
++	}
++	inline cv::Rect PatchRect(const TexturePatch& texturePatch) const {
++		if (bOnDemandImages)
++			return texturePatch.rect - patchCrops[texturePatch.idxCrop].box.tl();
++		return texturePatch.rect;
++	}
+ 
+ 	template <typename PIXEL>
+ 	static inline PIXEL RGB2YCBCR(const PIXEL& v) {
+@@ -330,6 +364,11 @@ protected:
+ public:
+ 	const unsigned nResolutionLevel; // how many times to scale down the images before mesh optimization
+ 	const unsigned nMinResolution; // how many times to scale down the images before mesh optimization
++	const bool bOnDemandImages; // load each view's image when needed and release it after, keeping only the patch crops
++
++	// on-demand images
++	std::vector<unsigned> viewImageSizes; // the size (max resolution) each view was loaded at
++	std::vector<PatchCrop> patchCrops; // the crops of all views (see PatchCrop)
+ 
+ 	// store found texture patches
+ 	TexturePatchArr texturePatches;
+@@ -387,10 +426,11 @@ static Image8U DetectInvalidImageRegions(const Image8U3& image)
+ 	return mask;
+ }
+ 
+-MeshTexture::MeshTexture(Scene& _scene, unsigned _nResolutionLevel, unsigned _nMinResolution)
++MeshTexture::MeshTexture(Scene& _scene, unsigned _nResolutionLevel, unsigned _nMinResolution, bool _bOnDemandImages)
+ 	:
+ 	nResolutionLevel(_nResolutionLevel),
+ 	nMinResolution(_nMinResolution),
++	bOnDemandImages(_bOnDemandImages),
+ 	vertexFaces(_scene.mesh.vertexFaces),
+ 	vertexBoundary(_scene.mesh.vertexBoundary),
+ 	faceFaces(_scene.mesh.faceFaces),
+@@ -434,6 +474,8 @@ bool MeshTexture::ListCameraFaces(FaceDataViewArr& facesDatas, float fOutlierThr
+ 		std::iota(views.begin(), views.end(), IIndex(0));
+ 	}
+ 	facesDatas.resize(faces.size());
++	if (bOnDemandImages)
++		viewImageSizes.assign(images.size(), 0);
+ 	Util::Progress progress(_T("Initialized views"), views.size());
+ 	typedef float real;
+ 	TImage<real> imageGradMag;
+@@ -471,6 +513,8 @@ bool MeshTexture::ListCameraFaces(FaceDataViewArr& facesDatas, float fOutlierThr
+ 			#endif
+ 		}
+ 		imageData.UpdateCamera(scene.platforms);
++		if (bOnDemandImages)
++			viewImageSizes[idxView] = imageSize;
+ 		// compute gradient magnitude
+ 		imageData.image.toGray(imageGradMag, cv::COLOR_BGR2GRAY, true);
+ 		cv::Mat grad[2];
+@@ -595,6 +639,10 @@ bool MeshTexture::ListCameraFaces(FaceDataViewArr& facesDatas, float fOutlierThr
+ 		}
+ 		#endif
+ 		}
++		if (bOnDemandImages) {
++			// the view's pixels are not needed again until its patch crops are cut
++			imageData.ReleaseImage();
++		}
+ 		++progress;
+ 	}
+ 	#ifdef TEXOPT_USE_OPENMP
+@@ -602,6 +650,12 @@ bool MeshTexture::ListCameraFaces(FaceDataViewArr& facesDatas, float fOutlierThr
+ 		return false;
+ 	#endif
+ 	progress.close();
++	if (bOnDemandImages) {
++		// the views of a face in increasing order, as a single thread adds them, so the result
++		// does not depend on the order in which the threads finished their views
++		for (FaceDataArr& faceDatas: facesDatas)
++			faceDatas.Sort([](const FaceData& a, const FaceData& b) { return a.idxView < b.idxView; });
++	}
+ 
+ 	#if TEXOPT_FACEOUTLIER != TEXOPT_FACEOUTLIER_NA
+ 	if (fOutlierThreshold > 0) {
+@@ -1452,7 +1506,9 @@ void MeshTexture::GlobalSeamLeveling()
+ 		FOREACH(i, indices) {
+ 			const SeamVertex::Patch& patch0 = seamVertex.patches[indices[i]];
+ 			ASSERT(patch0.idxPatch < numPatches);
+-			SampleImage sampler(images[texturePatches[patch0.idxPatch].label].image);
++			TexCoord offset0;
++			const Image8U3& pixels0(PatchPixels(texturePatches[patch0.idxPatch], offset0));
++			SampleImage sampler(pixels0, offset0);
+ 			for (const SeamVertex::Patch::Edge& edge: patch0.edges) {
+ 				const SeamVertex& seamVertex1 = seamVertices[edge.idxSeamVertex];
+ 				const SeamVertex::Patches::IDX idxPatch1(seamVertex1.patches.Find(patch0.idxPatch));
+@@ -1520,13 +1576,7 @@ void MeshTexture::GlobalSeamLeveling()
+ 	}
+ 
+ 	// adjust texture patches using the correction colors
+-	#ifdef TEXOPT_USE_OPENMP
+-	#pragma omp parallel for schedule(dynamic)
+-	for (int i=0; i<(int)numPatches; ++i) {
+-	#else
+-	for (unsigned i=0; i<numPatches; ++i) {
+-	#endif
+-		const uint32_t idxPatch((uint32_t)i);
++	const auto adjustPatch = [&](uint32_t idxPatch) {
+ 		TexturePatch& texturePatch = texturePatches[idxPatch];
+ 		ColorMap imageAdj(texturePatch.rect.size());
+ 		imageAdj.memset(0);
+@@ -1554,7 +1604,8 @@ void MeshTexture::GlobalSeamLeveling()
+ 		// dilate with one pixel width, in order to make sure patch border smooths out a little
+ 		imageAdj.DilateMean<1>(imageAdj, Color::ZERO);
+ 		// apply color correction to the patch image
+-		cv::Mat image(images[texturePatch.label].image(texturePatch.rect));
++		TexCoord offsetPixels;
++		cv::Mat image(PatchPixels(texturePatch, offsetPixels)(PatchRect(texturePatch)));
+ 		for (int r=0; r<image.rows; ++r) {
+ 			for (int c=0; c<image.cols; ++c) {
+ 				const Color& a = imageAdj(r,c);
+@@ -1567,6 +1618,25 @@ void MeshTexture::GlobalSeamLeveling()
+ 					v[p] = (uint8_t)CLAMP(ROUND2INT(acol[p]), 0, 255);
+ 			}
+ 		}
++	};
++	if (bOnDemandImages) {
++		// patches of one crop may overlap: adjust them in order, as a single thread would;
++		// different crops share no pixels
++		#ifdef TEXOPT_USE_OPENMP
++		#pragma omp parallel for schedule(dynamic)
++		#endif
++		for (int c=0; c<(int)patchCrops.size(); ++c)
++			for (uint32_t idxPatch: patchCrops[c].patches)
++				adjustPatch(idxPatch);
++	} else {
++		#ifdef TEXOPT_USE_OPENMP
++		#pragma omp parallel for schedule(dynamic)
++		for (int i=0; i<(int)numPatches; ++i) {
++		#else
++		for (unsigned i=0; i<numPatches; ++i) {
++		#endif
++			adjustPatch((uint32_t)i);
++		}
+ 	}
+ }
+ 
+@@ -1861,18 +1931,14 @@ void MeshTexture::LocalSeamLeveling()
+ 	const unsigned numPatches(texturePatches.size()-1);
+ 
+ 	// adjust texture patches locally, so that the border continues smoothly inside the patch
+-	#ifdef TEXOPT_USE_OPENMP
+-	#pragma omp parallel for schedule(dynamic)
+-	for (int i=0; i<(int)numPatches; ++i) {
+-	#else
+-	for (unsigned i=0; i<numPatches; ++i) {
+-	#endif
+-		const uint32_t idxPatch((uint32_t)i);
++	const auto levelPatch = [&](uint32_t idxPatch) {
+ 		const TexturePatch& texturePatch = texturePatches[idxPatch];
+ 		// extract image
+-		const Image8U3& image0(images[texturePatch.label].image);
++		TexCoord offsetPixels0;
++		Image8U3& image0(PatchPixels(texturePatch, offsetPixels0));
++		const cv::Rect rectPixels0(PatchRect(texturePatch));
+ 		Image32F3 image, imageOrg;
+-		image0(texturePatch.rect).convertTo(image, CV_32FC3, 1.0/255.0);
++		image0(rectPixels0).convertTo(image, CV_32FC3, 1.0/255.0);
+ 		image.copyTo(imageOrg);
+ 		// render patch coverage
+ 		Image8U mask(image.size()); {
+@@ -1924,7 +1990,8 @@ void MeshTexture::LocalSeamLeveling()
+ 					const TexCoord& p1Adj(patch1Adj.proj);
+ 					// this is an edge separating two (valid) patches;
+ 					// draw it on this patch as the mean color of the two patches
+-					const Image8U3& image1(images[texturePatches[patch1.idxPatch].label].image);
++					TexCoord offsetPixels1;
++					const Image8U3& image1(PatchPixels(texturePatches[patch1.idxPatch], offsetPixels1));
+ 					struct RasterPatch {
+ 						Image32F3& image;
+ 						Image8U& mask;
+@@ -1932,24 +1999,25 @@ void MeshTexture::LocalSeamLeveling()
+ 						const Image8U3& image1;
+ 						const TexCoord p0, p0Dir;
+ 						const TexCoord p1, p1Dir;
++						const TexCoord offset1; // the origin of image1 in its view (on-demand crops)
+ 						const float length;
+ 						const Sampler sampler;
+ 						inline RasterPatch(Image32F3& _image, Image8U& _mask, const Image32F3& _image0, const Image8U3& _image1,
+-							const TexCoord& _p0, const TexCoord& _p0Adj, const TexCoord& _p1, const TexCoord& _p1Adj)
++							const TexCoord& _p0, const TexCoord& _p0Adj, const TexCoord& _p1, const TexCoord& _p1Adj, const TexCoord& _offset1)
+ 							: image(_image), mask(_mask), image0(_image0), image1(_image1),
+-							p0(_p0), p0Dir(_p0Adj-_p0), p1(_p1), p1Dir(_p1Adj-_p1), length((float)norm(p0Dir)) {}
++							p0(_p0), p0Dir(_p0Adj-_p0), p1(_p1), p1Dir(_p1Adj-_p1), offset1(_offset1), length((float)norm(p0Dir)) {}
+ 						inline void operator()(const ImageRef& pt) {
+ 							const float l((float)norm(TexCoord(pt)-p0)/length);
+ 							// compute mean color
+ 							const TexCoord samplePos0(p0 + p0Dir * l);
+ 							const Color color0(image0.sample<Sampler,Color>(sampler, samplePos0));
+ 							const TexCoord samplePos1(p1 + p1Dir * l);
+-							const Color color1(image1.sample<Sampler,Color>(sampler, samplePos1)/255.f);
++							const Color color1(image1.sample<Sampler,Color>(sampler, samplePos1-offset1)/255.f);
+ 							image(pt) = Color((color0 + color1) * 0.5f);
+ 							// set mask edge also
+ 							mask(pt) = border;
+ 						}
+-					} data(image, mask, imageOrg, image1, p0, p0Adj, p1, p1Adj);
++					} data(image, mask, imageOrg, image1, p0, p0Adj, p1, p1Adj, offsetPixels1);
+ 					Image32F3::DrawLine(p0, p0Adj, data);
+ 					// skip remaining patches,
+ 					// as a manifold edge is shared by maximum two face (one in each patch), which we found already
+@@ -1961,8 +2029,9 @@ void MeshTexture::LocalSeamLeveling()
+ 			// for each patch...
+ 			for (const SeamVertex::Patch& patch: seamVertex0.patches) {
+ 				// add its view to the vertex mean color
+-				const Image8U3& img(images[texturePatches[patch.idxPatch].label].image);
+-				accumColor.Add(img.sample<Sampler,Color>(sampler, patch.proj)/255.f, 1.f);
++				TexCoord offsetPixels;
++				const Image8U3& img(PatchPixels(texturePatches[patch.idxPatch], offsetPixels));
++				accumColor.Add(img.sample<Sampler,Color>(sampler, patch.proj-offsetPixels)/255.f, 1.f);
+ 			}
+ 			const ImageRef pt(ROUND2INT(patch0.proj-offset));
+ 			image(pt) = accumColor.Normalized();
+@@ -1974,7 +2043,7 @@ void MeshTexture::LocalSeamLeveling()
+ 		// compute texture patch blending
+ 		PoissonBlending(imageOrg, image, mask);
+ 		// apply color correction to the patch image
+-		cv::Mat imagePatch(image0(texturePatch.rect));
++		cv::Mat imagePatch(image0(rectPixels0));
+ 		for (int r=0; r<image.rows; ++r) {
+ 			for (int c=0; c<image.cols; ++c) {
+ 				if (mask(r,c) == empty)
+@@ -1985,10 +2054,226 @@ void MeshTexture::LocalSeamLeveling()
+ 					v[p] = (uint8_t)CLAMP(ROUND2INT(a[p]*255.f), 0, 255);
+ 			}
+ 		}
++	};
++	if (!bOnDemandImages) {
++		#ifdef TEXOPT_USE_OPENMP
++		#pragma omp parallel for schedule(dynamic)
++		for (int i=0; i<(int)numPatches; ++i) {
++		#else
++		for (unsigned i=0; i<numPatches; ++i) {
++		#endif
++			levelPatch((uint32_t)i);
++		}
++		return;
++	}
++	// on-demand images: the same result as one thread taking the patches in order. A patch
++	// reads its own crop and the crops of the patches it meets at a seam vertex, and writes its
++	// own crop; it waits for every lower-numbered patch that writes a crop it reads, or reads the
++	// crop it writes. Patches of the same level share no such crop and run in parallel.
++	{
++		std::vector<std::vector<uint32_t>> readCrops(numPatches);
++		for (const SeamVertex& seamVertex: seamVertices) {
++			if (seamVertex.patches.size() < 2)
++				continue;
++			for (const SeamVertex::Patch& a: seamVertex.patches) {
++				if (a.idxPatch >= numPatches)
++					continue;
++				for (const SeamVertex::Patch& b: seamVertex.patches)
++					if (b.idxPatch < numPatches)
++						readCrops[a.idxPatch].push_back(texturePatches[b.idxPatch].idxCrop);
++			}
++		}
++		std::vector<uint32_t> levels(numPatches, 0);
++		std::vector<uint32_t> lastWriter(patchCrops.size(), 0), lastReader(patchCrops.size(), 0);
++		uint32_t numLevels(0);
++		for (uint32_t i=0; i<numPatches; ++i) {
++			std::vector<uint32_t>& rc = readCrops[i];
++			const uint32_t own(texturePatches[i].idxCrop);
++			rc.push_back(own);
++			std::sort(rc.begin(), rc.end());
++			rc.erase(std::unique(rc.begin(), rc.end()), rc.end());
++			uint32_t level(lastReader[own]);
++			for (uint32_t c: rc)
++				level = MAXF(level, lastWriter[c]);
++			levels[i] = ++level;
++			lastWriter[own] = MAXF(lastWriter[own], level);
++			for (uint32_t c: rc)
++				lastReader[c] = MAXF(lastReader[c], level);
++			numLevels = MAXF(numLevels, level);
++		}
++		std::vector<std::vector<uint32_t>> byLevel(numLevels+1);
++		for (uint32_t i=0; i<numPatches; ++i)
++			byLevel[levels[i]].push_back(i);
++		DEBUG_EXTRA("Local seam leveling: %u patches in %u ordered steps", numPatches, numLevels);
++		for (const std::vector<uint32_t>& step: byLevel) {
++			#ifdef TEXOPT_USE_OPENMP
++			#pragma omp parallel for schedule(dynamic)
++			#endif
++			for (int k=0; k<(int)step.size(); ++k)
++				levelPatch(step[k]);
++		}
++	}
++}
++
++// on-demand images: reload each view once and keep only the pixels its patches cover;
++// patches of one view whose rectangles overlap share one crop (the union of their rectangles),
++// so a pixel is never held twice and the passes that change pixels see one copy of each
++bool MeshTexture::LoadPatchCrops(bool bLocalSeamLeveling)
++{
++	TD_TIMER_STARTD();
++	const uint32_t numPatches(texturePatches.size()-1);
++	std::vector<std::vector<uint32_t>> viewPatches(images.size());
++	for (uint32_t i=0; i<numPatches; ++i)
++		viewPatches[texturePatches[i].label].push_back(i);
++	texturePatches.back().idxCrop = NO_ID;
++	// the pixels each patch's view must keep: its rectangle, and, for local seam leveling, every
++	// position LocalSeamLeveling() samples on it while drawing a neighbor's seam (the position is
++	// extrapolated along the seam edge, so it can leave the patch's rectangle); found here with the
++	// same arithmetic and the same line drawing
++	std::vector<cv::Rect> need(numPatches);
++	for (uint32_t i=0; i<numPatches; ++i)
++		need[i] = texturePatches[i].rect;
++	if (bLocalSeamLeveling) {
++		struct LineRange {
++			const TexCoord p0;
++			const float length;
++			float lmin, lmax;
++			inline LineRange(const TexCoord& _p0, const TexCoord& _p0Adj)
++				: p0(_p0), length((float)norm(TexCoord(_p0Adj-_p0))), lmin(FLT_MAX), lmax(-FLT_MAX) {}
++			inline void operator()(const ImageRef& pt) {
++				const float l((float)norm(TexCoord(pt)-p0)/length);
++				lmin = MINF(lmin, l);
++				lmax = MAXF(lmax, l);
++			}
++		};
++		for (const SeamVertex& seamVertex0: seamVertices) {
++			if (seamVertex0.patches.size() < 2)
++				continue;
++			for (const SeamVertex::Patch& patch0: seamVertex0.patches) {
++				const TexCoord offset(texturePatches[patch0.idxPatch].rect.tl());
++				const TexCoord p0(patch0.proj-offset);
++				for (const SeamVertex::Patch::Edge& edge0: patch0.edges) {
++					const SeamVertex& seamVertex1 = seamVertices[edge0.idxSeamVertex];
++					const uint32_t idxVertPatch0Adj(seamVertex1.patches.Find(patch0.idxPatch));
++					if (idxVertPatch0Adj == SeamVertex::Patches::NO_INDEX)
++						continue;
++					const TexCoord p0Adj(seamVertex1.patches[idxVertPatch0Adj].proj-offset);
++					LineRange range(p0, p0Adj);
++					Image32F3::DrawLine(p0, p0Adj, range);
++					if (!ISFINITE(range.lmin) || !ISFINITE(range.lmax) || range.lmin > range.lmax)
++						continue;
++					for (const SeamVertex::Patch& patch1: seamVertex0.patches) {
++						if (&patch1 == &patch0 || patch1.edges.Find(edge0.idxSeamVertex) == SeamVertex::Patch::Edges::NO_INDEX)
++							continue;
++						const uint32_t idxVertPatch1Adj(seamVertex1.patches.Find(patch1.idxPatch));
++						if (idxVertPatch1Adj == SeamVertex::Patches::NO_INDEX)
++							continue;
++						const TexCoord& p1(patch1.proj);
++						const TexCoord p1Dir(seamVertex1.patches[idxVertPatch1Adj].proj-p1);
++						const TexCoord s0(p1 + p1Dir * range.lmin), s1(p1 + p1Dir * range.lmax);
++						if (!ISFINITE(s0.x) || !ISFINITE(s0.y) || !ISFINITE(s1.x) || !ISFINITE(s1.y))
++							continue;
++						// the sampler reads floor(p) and floor(p)+1; one pixel more on each side
++						const int x0(FLOOR2INT(MINF(s0.x, s1.x))-1), y0(FLOOR2INT(MINF(s0.y, s1.y))-1);
++						const int x1(FLOOR2INT(MAXF(s0.x, s1.x))+3), y1(FLOOR2INT(MAXF(s0.y, s1.y))+3);
++						need[patch1.idxPatch] |= cv::Rect(x0, y0, x1-x0, y1-y0);
++					}
++				}
++			}
++		}
++		for (uint32_t i=0; i<numPatches; ++i) {
++			const Image& imageData = images[texturePatches[i].label];
++			need[i] &= cv::Rect(0, 0, imageData.width, imageData.height);
++			need[i] |= texturePatches[i].rect;
++		}
++	}
++	// group overlapping rectangles of each view
++	std::vector<std::vector<std::vector<uint32_t>>> viewGroups(images.size());
++	FOREACH(v, viewPatches) {
++		const std::vector<uint32_t>& vp = viewPatches[v];
++		std::vector<uint32_t> parent(vp.size());
++		std::iota(parent.begin(), parent.end(), 0u);
++		const auto find = [&](uint32_t a) { while (parent[a] != a) a = parent[a] = parent[parent[a]]; return a; };
++		for (size_t a=0; a<vp.size(); ++a)
++			for (size_t b=a+1; b<vp.size(); ++b)
++				if ((need[vp[a]] & need[vp[b]]).area() > 0) {
++					const uint32_t ra(find((uint32_t)a)), rb(find((uint32_t)b));
++					if (ra != rb)
++						parent[MAXF(ra,rb)] = MINF(ra,rb);
++				}
++		std::vector<int> groupOf(vp.size(), -1);
++		for (size_t a=0; a<vp.size(); ++a) {
++			const uint32_t r(find((uint32_t)a));
++			if (groupOf[r] < 0) {
++				groupOf[r] = (int)viewGroups[v].size();
++				viewGroups[v].emplace_back();
++			}
++			viewGroups[v][groupOf[r]].push_back(vp[a]);
++		}
++	}
++	// lay out the crops: views in order, groups in order of their first patch
++	std::vector<uint32_t> viewFirstCrop(images.size()+1, 0);
++	FOREACH(v, viewGroups)
++		viewFirstCrop[v+1] = viewFirstCrop[v] + (uint32_t)viewGroups[v].size();
++	patchCrops.clear();
++	patchCrops.resize(viewFirstCrop.back());
++	FOREACH(v, viewGroups) {
++		FOREACH(g, viewGroups[v]) {
++			PatchCrop& crop = patchCrops[viewFirstCrop[v]+g];
++			crop.label = v;
++			crop.box = cv::Rect();
++			for (uint32_t idxPatch: viewGroups[v][g]) {
++				crop.box = crop.patches.empty() ? need[idxPatch] : (crop.box | need[idxPatch]);
++				crop.patches.push_back(idxPatch);
++				texturePatches[idxPatch].idxCrop = viewFirstCrop[v]+g;
++			}
++		}
+ 	}
++	// cut the crops, one view at a time per thread
++	size_t numPixels(0);
++	bool bAbort(false);
++	#ifdef TEXOPT_USE_OPENMP
++	#pragma omp parallel for schedule(dynamic) reduction(+:numPixels)
++	#endif
++	for (int v=0; v<(int)images.size(); ++v) {
++		if (viewGroups[v].empty())
++			continue;
++		Image& imageData = images[v];
++		bool bLoaded(imageData.ReloadImage(viewImageSizes[v]));
++		if (bLoaded && MAXF(imageData.width, imageData.height) != viewImageSizes[v])
++			bLoaded = false;
++		if (!bLoaded) {
++			#ifdef TEXOPT_USE_OPENMP
++			#pragma omp critical
++			#endif
++			bAbort = true;
++			continue;
++		}
++		const cv::Rect imageRect(0, 0, imageData.image.cols, imageData.image.rows);
++		for (uint32_t c=viewFirstCrop[v]; c<viewFirstCrop[v+1]; ++c) {
++			PatchCrop& crop = patchCrops[c];
++			if ((crop.box & imageRect) != crop.box) {
++				VERBOSE("error: patch crop outside its image '%s'", imageData.name.c_str());
++				#ifdef TEXOPT_USE_OPENMP
++				#pragma omp critical
++				#endif
++				bAbort = true;
++				break;
++			}
++			imageData.image(crop.box).copyTo(crop.image);
++			numPixels += crop.box.area();
++		}
++		imageData.ReleaseImage();
++	}
++	if (bAbort) {
++		VERBOSE("error: failed reloading the views for the patch crops");
++		return false;
++	}
++	DEBUG_EXTRA("Patch crops cut: %u crops of %u patches, %.1f MPixels (%s)", (unsigned)patchCrops.size(), numPatches, (double)numPixels/1e6, TD_TIMER_GET_FMT().c_str());
++	return true;
+ }
+ 
+-void MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLeveling, unsigned nTextureSizeMultiple, unsigned nRectPackingHeuristic, Pixel8U colEmpty, float fSharpnessWeight, int maxTextureSize)
++bool MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLeveling, unsigned nTextureSizeMultiple, unsigned nRectPackingHeuristic, Pixel8U colEmpty, float fSharpnessWeight, int maxTextureSize)
+ {
+ 	// project patches in the corresponding view and compute texture-coordinates and bounding-box
+ 	const int border(2);
+@@ -2041,11 +2326,15 @@ void MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLevel
+ 				texcoords[i] = TexCoord(0.5f, 0.5f);
+ 		}
+ 	}
+-
+ 	// perform seam leveling
+-	if (texturePatches.size() > 2 && (bGlobalSeamLeveling || bLocalSeamLeveling)) {
++	const bool bSeamLeveling(texturePatches.size() > 2 && (bGlobalSeamLeveling || bLocalSeamLeveling));
++	if (bSeamLeveling) {
+ 		// create seam vertices and edges
+ 		CreateSeamVertices();
++	}
++	if (bOnDemandImages && !LoadPatchCrops(bSeamLeveling && bLocalSeamLeveling))
++		return false;
++	if (bSeamLeveling) {
+ 
+ 		// perform global seam leveling
+ 		if (bGlobalSeamLeveling) {
+@@ -2165,8 +2454,8 @@ void MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLevel
+ 					(rect.height == texturePatch.rect.width && rect.width == texturePatch.rect.height));
+ 				int x(0), y(1);
+ 				if (texturePatch.label != NO_ID) {
+-					const Image& imageData = images[texturePatch.label];
+-					cv::Mat patch(imageData.image(texturePatch.rect));
++					TexCoord offsetPixels;
++					cv::Mat patch(PatchPixels(texturePatch, offsetPixels)(PatchRect(texturePatch)));
+ 					if (rect.width != texturePatch.rect.width) {
+ 						// flip patch and texture-coordinates
+ 						patch = patch.t();
+@@ -2201,6 +2490,7 @@ void MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLevel
+ 			}
+ 		}
+ 	}
++	return true;
+ }
+ 
+ // texture mesh
+@@ -2209,9 +2499,9 @@ void MeshTexture::GenerateTexture(bool bGlobalSeamLeveling, bool bLocalSeamLevel
+ //  - nIgnoreMaskLabel: label value to ignore in the image mask, stored in the MVS scene or next to each image with '.mask.png' extension (-1 - auto estimate mask for lens distortion, -2 - disabled)
+ bool Scene::TextureMesh(unsigned nResolutionLevel, unsigned nMinResolution, unsigned minCommonCameras, float fOutlierThreshold, float fRatioDataSmoothness,
+ 	bool bGlobalSeamLeveling, bool bLocalSeamLeveling, unsigned nTextureSizeMultiple, unsigned nRectPackingHeuristic, Pixel8U colEmpty, float fSharpnessWeight,
+-	int nIgnoreMaskLabel, int maxTextureSize, const IIndexArr& views)
++	int nIgnoreMaskLabel, int maxTextureSize, const IIndexArr& views, bool bOnDemandImages)
+ {
+-	MeshTexture texture(*this, nResolutionLevel, nMinResolution);
++	MeshTexture texture(*this, nResolutionLevel, nMinResolution, bOnDemandImages);
+ 
+ 	// assign the best view to each face
+ 	{
+@@ -2224,7 +2514,8 @@ bool Scene::TextureMesh(unsigned nResolutionLevel, unsigned nMinResolution, unsi
+ 	// generate the texture image and atlas
+ 	{
+ 		TD_TIMER_STARTD();
+-		texture.GenerateTexture(bGlobalSeamLeveling, bLocalSeamLeveling, nTextureSizeMultiple, nRectPackingHeuristic, colEmpty, fSharpnessWeight, maxTextureSize);
++		if (!texture.GenerateTexture(bGlobalSeamLeveling, bLocalSeamLeveling, nTextureSizeMultiple, nRectPackingHeuristic, colEmpty, fSharpnessWeight, maxTextureSize))
++			return false;
+ 		DEBUG_EXTRA("Generating texture atlas and image completed: %u patches, %u image size, %u textures (%s)", texture.texturePatches.size(), mesh.texturesDiffuse[0].width(), mesh.texturesDiffuse.size(), TD_TIMER_GET_FMT().c_str());
+ 	}
+ 

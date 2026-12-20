@@ -1,0 +1,70 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+This patch modifies OpenMVS (https://github.com/cdcseacave/openMVS), which is licensed under the
+GNU Affero General Public License, version 3 or any later version. The patch is distributed under
+the same licence (full text: LICENSE in this folder), not under the Apache-2.0 licence of the rest
+of turntable2mesh.
+Applies to OpenMVS v2.4.0 (upstream commit 5221549) as described in README.md; git apply and patch
+ignore these lines above the first diff.
+
+diff --git a/libs/Common/Util.cpp b/libs/Common/Util.cpp
+index 241a029..e080534 100644
+--- a/libs/Common/Util.cpp
++++ b/libs/Common/Util.cpp
+@@ -717,9 +717,24 @@ Util::MemoryInfo Util::GetMemoryInfo()
+ 		ASSERT(false);
+ 		return MemoryInfo();
+ 	}
++	// free physical memory is the memory available to new allocations without swapping,
++	// including the page cache the kernel reclaims on demand (MemAvailable, Linux 3.14+),
++	// as on Windows (ullAvailPhys); sysinfo's freeram counts only completely unused memory
++	size_t freePhysical((size_t)info.freeram*(size_t)info.mem_unit);
++	if (FILE* f = fopen("/proc/meminfo", "r")) {
++		char line[256];
++		unsigned long long kb;
++		while (fgets(line, sizeof(line), f)) {
++			if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
++				freePhysical = (size_t)kb*1024;
++				break;
++			}
++		}
++		fclose(f);
++	}
+ 	return MemoryInfo(
+ 		(size_t)info.totalram*(size_t)info.mem_unit,
+-		(size_t)info.freeram*(size_t)info.mem_unit,
++		freePhysical,
+ 		(size_t)info.totalswap*(size_t)info.mem_unit,
+ 		(size_t)info.freeswap*(size_t)info.mem_unit
+ 	);
+diff --git a/libs/MVS/SceneDensify.cpp b/libs/MVS/SceneDensify.cpp
+index 4e4bcb4..df33ded 100644
+--- a/libs/MVS/SceneDensify.cpp
++++ b/libs/MVS/SceneDensify.cpp
+@@ -1423,9 +1423,11 @@ void DepthMapsData::FuseDepthMaps(PointCloud& pointcloud, bool bEstimateColor, b
+ 			break; // no more depth-maps to fuse (only invalid depth-maps left)
+ 		totalNumImageNeighborsInCache += numImageNeighborsInCache;
+ 		totalNumImagesInCache += numImagesInCache;
+-		// fuse depth-map
+-		cacheDMaps.UseImage(idxImage);
++		// fuse depth-map; protect it from ejection before loading it, as loading it
++		// may eject images from the cache, including itself if the cache limit is
++		// smaller than one depth-map, leaving it released while it is being fused
+ 		cacheDMaps.SkipMemoryCheckIdxImage(idxImage);
++		cacheDMaps.UseImage(idxImage);
+ 		const DepthData& depthData(arrDepthData[idxImage]);
+ 		ASSERT(depthData.GetView().GetLocalID(scene.images) == idxImage);
+ 		ASSERT(!depthData.IsEmpty());
+@@ -1758,9 +1760,11 @@ void DepthMapsData::DenseFuseDepthMaps(PointCloud& pointcloud, bool bEstimateCol
+ 		totalNumImageNeighborsInCache += numImageNeighborsInCache;
+ 		totalNumImagesInCache += numImagesInCache;
+ 		++numDMapsFused;
+-		// fuse depth-map
+-		cacheDMaps.UseImage(idxImage);
++		// fuse depth-map; protect it from ejection before loading it, as loading it
++		// may eject images from the cache, including itself if the cache limit is
++		// smaller than one depth-map, leaving it released while it is being fused
+ 		cacheDMaps.SkipMemoryCheckIdxImage(idxImage);
++		cacheDMaps.UseImage(idxImage);
+ 		const DepthData& depthData(arrDepthData[idxImage]);
+ 		ASSERT(depthData.GetView().GetLocalID(scene.images) == idxImage);
+ 		ASSERT(!depthData.IsEmpty());

@@ -1,0 +1,38 @@
+# turntable2mesh default theme: design tokens for the desktop app (R3).
+# Surfaces follow Blender's default dark theme; the accent is teal, with amber for running jobs
+# and attention. A user theme in ~/.config/turntable2mesh/theme.toml (same keys, any subset)
+# overrides these values (core/theme.py).
+
+[fonts]
+ui   = "DejaVu Sans"
+mono = "DejaVu Sans Mono"
+
+[dark]
+bg          = "#303030"   # Blender: window background
+surface     = "#3d3d3d"   # Blender: panels
+border      = "#232323"
+text        = "#e6e6e6"
+text_dim    = "#a5a5a5"
+accent      = "#37b3a1"   # teal: interactive and selected
+accent_text = "#5fcbbb"
+on_accent   = "#101010"
+warm        = "#e0b040"   # amber: running job, attention, flagged frames
+warm_text   = "#e0b040"
+ok          = "#7cc47c"
+warn        = "#e0b040"
+error       = "#f07c7c"
+
+[light]
+bg          = "#d6d6d6"
+surface     = "#e4e4e4"
+border      = "#b0b0b0"
+text        = "#161616"
+text_dim    = "#4a4a4a"
+accent      = "#19776b"   # fills, borders, icons
+accent_text = "#14665b"   # small text
+on_accent   = "#ffffff"
+warm        = "#a67812"
+warm_text   = "#6e4f0a"
+ok          = "#2e7a2e"
+warn        = "#a67812"
+error       = "#a33030"

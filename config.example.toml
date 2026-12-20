@@ -1,0 +1,61 @@
+# Copy to ~/.config/turntable2mesh/config.toml and edit.
+# This file is committed; your real config is NOT. Keep personal paths,
+# hostnames and tokens out of this example.
+
+[paths]
+projects_root = "~/scans"                 # where new session folders are created
+# model_cache = "~/.cache/turntable2mesh/models"  # default; weights live here, never in the repo
+
+[binaries]
+colmap      = "colmap"        # or an absolute path to your source build
+exiftool    = "exiftool"
+brush       = ""              # optional: the Brush release's brush_app, or the patched build from
+                              # tools/brush_build.sh (random background for rgba; patches/brush/)
+opensplat   = ""              # optional
+openmvs_dir = ""              # optional, for meshes: folder with InterfaceCOLMAP, DensifyPointCloud, ...
+                              # (or the TURNTABLE2MESH_OPENMVS environment variable; docs/INSTALL.md 3b)
+blender     = "blender"       # optional, for the finishing stage's normal map (run as a program)
+
+[proxy]
+long_edge    = 3200
+jpeg_quality = 95
+
+[ingest]
+copy_sources = false          # true = always copy originals into 00_source/ (also: --copy)
+
+[gpu]
+# GPU for jobs when --gpu isn't given. GPU 0 unless set here (or HIP_VISIBLE_DEVICES is one
+# index); free VRAM never decides. "auto" is an old spelling of the default (GPU 0).
+default        = 0            # 0 | 1
+min_free_vram_gb = 8
+cpu_heavy_slots  = 1          # concurrent CPU-heavy stages (COLMAP, OpenMVS)
+blas             = "rocblas"  # torch GPU math: "rocblas" (default) | "hipblaslt" (torch's own
+                              # default; wrong batched products past 65,536 on ROCm 7.2.1 gfx1201)
+
+[colmap]
+sift_on_gpu   = false         # OpenGL SIFT on AMD is opt-in (needs a GL context; CPU SIFT keeps the GPUs free)
+matcher       = "exhaustive"  # exhaustive | sequential
+mapper        = "incremental" # incremental | global
+camera_model  = "SIMPLE_RADIAL" # SIMPLE_RADIAL | RADIAL | OPENCV (RAW proxies have no in-camera lens correction)
+min_registered_ratio = 0.95
+min_obs              = 50     # frames with fewer observed points are "weakly registered"
+low_texture_features_per_mp = 470  # median keypoints per frame per megapixel below which SIFT
+                                   # re-extracts in low-texture mode (~3,200 at 3200 px)
+max_mean_reproj_px   = { sift = 1.0, aliked = 1.5 }
+
+[autofix]
+enabled    = true
+max_rounds = 2
+
+[masking]
+fg_model  = "birefnet"        # birefnet | isnet (lighter)
+sam2_model = "sam2.1_hiera_large"
+contact_erode_px = 2
+ml_long_edge     = 1600       # BiRefNet / SAM 2 run on these copies; masks are scaled to the proxy
+
+[aids]
+# Capture aids (optional). The ArUco marker layout JSON written next to the printed sheet by
+# tools/aruco_sheet.py. A project can override it in its project.toml:
+#   [aids]
+#   marker_layout = "..."
+marker_layout = ""            # e.g. "~/.config/turntable2mesh/markers/aruco_D300mm.json"

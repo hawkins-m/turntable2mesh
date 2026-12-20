@@ -1,0 +1,47 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4   # keep equal to the ruff pin in pyproject.toml
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: ^patches/.*\.patch$  # a diff's blank context lines are one space
+  - repo: local
+    hooks:
+      - id: no-home-paths
+        name: block absolute home paths
+        entry: '(/home/[a-z_][a-z0-9_-]*/|/Users/[A-Za-z]+/)'
+        language: pygrep
+        # a verbose regex ((?x)): whitespace is ignored and # starts a comment
+        exclude: |
+          (?x)^(\.pre-commit-config\.yaml
+          )$
+      # photo-derived images and RAWs never go in the repo (a project rule), even with
+      # `git add -f` past .gitignore. Allowlist: theme/ only; widen `exclude` deliberately.
+      # words from a private, untracked list (~/.config/turntable2mesh/blocked-words.txt); the
+      # hook names no words itself and skips quietly when the list is absent
+      - id: blocked-words
+        name: block words from the private list
+        entry: python3 tools/check_blocked_words.py
+        language: system
+        types: [text]
+      - id: no-image-files
+        name: block image and RAW files outside theme/ and the walkthrough screenshots
+        entry: image or RAW file outside the allowlist (theme/, PNG screenshots in docs/img/walkthrough/); photo-derived images stay out of git
+        language: fail
+        files: '(?i)\.(jpe?g|png|tiff?|webp|heic|heif|avif|bmp|gif|exr|cr2|cr3|crw|arw|arq|srf|sr2|dng|nef|nrw|raf|orf|rw2|pef|srw|x3f|3fr|iiq)$'
+        # the app's screenshots for docs/WALKTHROUGH.md (not under the code
+        # licence, see NOTICE): PNG only, directly in that folder
+        exclude: '^(theme/|docs/img/walkthrough/[^/]+\.png$)'

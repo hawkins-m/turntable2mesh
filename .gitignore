@@ -1,0 +1,89 @@
+# --- privacy / local config ---
+.env
+.env.*
+config.toml
+config.local.*
+*.local.toml
+secrets/
+
+# --- capture data: never commit ---
+*.cr2
+*.cr3
+*.CR2
+*.CR3
+*.arw
+*.ARW
+*.arq
+*.ARQ
+*.dng
+*.DNG
+*.nef
+*.raf
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.tif
+*.tiff
+*.exr
+*.heic
+
+# project outputs
+projects/
+scans/
+**/00_source/
+**/10_proxy/
+**/20_masks/
+**/30_cutouts/
+**/40_colmap/
+**/50_reports/
+**/60_exports/
+**/soft/
+*.db
+*.ply
+*.splat
+*.spz
+*.mvs
+
+# model weights
+models/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.ckpt
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+.uv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# --- node / ui ---
+node_modules/
+ui/dist/
+.svelte-kit/
+
+# --- editors / os ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.swp
+
+# OpenMVS writes these into its working folder (InterfaceCOLMAP --help)
+InterfaceCOLMAP-*.log
+
+# OpenMVS writes <program>-<timestamp>.log into its working folder (the mesh stage moves its own
+# into the project's logs; this catches a program run by hand from the checkout)
+InterfaceCOLMAP-*.log
+DensifyPointCloud-*.log
+ReconstructMesh-*.log
+RefineMesh-*.log
+TextureMesh-*.log

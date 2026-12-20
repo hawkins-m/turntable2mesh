@@ -1,0 +1,38 @@
+turntable2mesh
+Copyright 2026 Mason Hawkins
+
+Licensed under the Apache License, Version 2.0 (see LICENSE), except for the parts listed below,
+which keep their own licences.
+
+Parts of this repository under other licences
+---------------------------------------------
+
+patches/openmvs/
+    Patches to OpenMVS (https://github.com/cdcseacave/openMVS). OpenMVS is licensed under the
+    GNU Affero General Public License, version 3 or later, and these patches are distributed under
+    the same licence. Full text: patches/openmvs/LICENSE. Each patch file starts with an
+    SPDX-License-Identifier line saying so.
+
+patches/brush/randbg.patch
+    A patch to Brush (https://github.com/ArthurBrussee/brush), licensed under the Apache License
+    2.0 like Brush itself. See patches/brush/README.md.
+
+src/turntable2mesh/ml/birefnet/model.py
+    Model code vendored and modified from BiRefNet (https://github.com/ZhengPeng7/BiRefNet),
+    MIT License, Copyright (c) 2024 ZhengPeng; its Swin Transformer part is MIT License,
+    Copyright (c) 2021 Microsoft. Full notice: src/turntable2mesh/ml/birefnet/LICENSE-BiRefNet.
+
+docs/img/walkthrough/
+    Screenshots for docs/WALKTHROUGH.md. Copyright 2026 Mason Hawkins. All rights reserved.
+    They are not licensed under the Apache License 2.0 and may not be reused without permission.
+
+Programs and files that are not part of this repository
+--------------------------------------------------------
+
+turntable2mesh runs these as separate programs; it does not link, bundle or ship them:
+COLMAP (BSD-3-Clause), OpenMVS (AGPL-3.0-or-later), Brush (Apache-2.0), Blender (GPL-2.0-or-later),
+ExifTool (Perl Artistic License or GPL).
+
+Model weights are downloaded on first use and are never in this repository: BiRefNet (MIT) and
+SAM 2.1 (Apache-2.0). Python dependencies are installed from their own packages under their own
+licences; Qt for Python (PySide6) is LGPL-3.0 and is used unmodified from the environment.

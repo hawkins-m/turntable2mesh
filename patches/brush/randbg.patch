@@ -1,0 +1,56 @@
+diff --git a/crates/brush-train/src/train.rs b/crates/brush-train/src/train.rs
+index 47aa071..1d4540e 100644
+--- a/crates/brush-train/src/train.rs
++++ b/crates/brush-train/src/train.rs
+@@ -85,6 +85,7 @@ impl SplatTrainer {
+         let ssim = (config.ssim_weight > 0.0).then(|| Ssim::new(SSIM_WINDOW_SIZE, 3, device));
+ 
+         let bounds = init_splats.get_bounds(BOUND_PERCENTILE).await;
++        log::info!("randbg patch: rgba views train over a random background colour");
+ 
+         Self {
+             config: config.clone(),
+@@ -112,10 +113,21 @@ impl SplatTrainer {
+         let [img_h, img_w, _] = batch.img_tensor.dims();
+         let camera = &batch.camera;
+ 
++        // randbg patch: views with a real alpha channel (not a mask) are trained over a random
++        // background colour each step, and the target is composited over the same colour. Any opacity
++        // where the target is transparent then pays a full colour error, instead of matching the black
++        // target for free. Views without alpha, and alpha-as-mask views, keep the black background
++        // (their loss is zero where the mask is 0, so the background colour never reaches the loss there).
++        let random_background = batch.has_alpha() && !batch.alpha_is_mask;
++        let background = if random_background {
++            use rand::{Rng, SeedableRng};
++            let mut rng = rand::rngs::StdRng::seed_from_u64(0x9E37_79B9_7F4A_7C15 ^ iter as u64);
++            Vec3::new(rng.random(), rng.random(), rng.random())
++        } else {
++            Vec3::ZERO
++        };
++
+         let (pred_image, aux, refine_weight_holder) = trace_span!("Forward").in_scope(|| {
+-            // Could generate a random background color, but so far
+-            // results just seem worse.
+-            let background = Vec3::ZERO;
+ 
+             let diff_out = <DiffBackend as SplatForwardDiff<_>>::render_splats(
+                 camera,
+@@ -148,6 +160,18 @@ impl SplatTrainer {
+ 
+         let pred_rgb = pred_image.clone().slice(s![.., .., 0..3]);
+         let gt_rgb = batch.img_tensor.clone().slice(s![.., .., 0..3]);
++        // randbg patch: the target is premultiplied, so compositing is gt + (1 - alpha) * background.
++        let gt_rgb = if random_background {
++            let gt_alpha = batch.img_tensor.clone().slice(s![.., .., 3..4]);
++            let bg = Tensor::<DiffBackend, 1>::from_floats(
++                [background.x, background.y, background.z],
++                &gt_rgb.device(),
++            )
++            .reshape([1, 1, 3]);
++            gt_rgb + (gt_alpha.neg() + 1.0) * bg
++        } else {
++            gt_rgb
++        };
+         let visible: Tensor<_, 1> = Tensor::from_primitive(TensorPrimitive::Float(aux.visible));
+ 
+         let loss = trace_span!("Calculate losses").in_scope(|| {
