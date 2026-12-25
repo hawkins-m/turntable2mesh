@@ -183,3 +183,19 @@ def test_nothing_not_found_carries_a_tick(tmp_path, monkeypatch):
         text = doctor.format_checks(checks)
         assert "– OpenMVS: not found" in text
         assert text.splitlines()[-1].endswith("optional not installed") or "warning" in text
+
+
+def test_finish_extra_is_listed_and_never_fails_doctor(monkeypatch):
+    from turntable2mesh import finish
+    from turntable2mesh.app import firstrun
+
+    monkeypatch.setattr(finish, "missing_libs", lambda: ["xatlas"])
+    (c,) = doctor.check_finish()
+    assert doctor.mark(c) == "–" and "xatlas not installed" in c.detail
+    assert "uv sync --extra finish" in c.hint
+    row = {"name": c.name, "ok": c.ok, "detail": c.detail, "affects_exit": c.affects_exit}
+    (item,) = firstrun.plain_checks([row])  # the Check setup window's row
+    assert item.how == firstrun.FINISH_HOW and item.state == firstrun.WARN and not item.required
+    monkeypatch.setattr(finish, "missing_libs", lambda: [])
+    (c,) = doctor.check_finish()
+    assert doctor.mark(c) == "✓"

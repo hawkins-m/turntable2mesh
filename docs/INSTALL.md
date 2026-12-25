@@ -202,7 +202,8 @@ texture and a normal map. On top of OpenMVS (3b) it needs:
   normal map.
 - **The `finish` extra** (Open3D and xatlas, both MIT) for the working mesh, UVs and colour bake.
   Install it in step 4 with `uv sync --extra finish` (add `--group app` too if you use the app:
-  `uv sync --group app --extra finish`).
+  `uv sync --group app --extra finish`). `turntable2mesh doctor` shows whether it is there. Without
+  it, a run that includes the finished asset stops before it starts and says so.
 
 ## 4. uv, Python and the environment
 

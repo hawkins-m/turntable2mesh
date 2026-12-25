@@ -53,6 +53,7 @@ WEIGHTS_HOW = "Press Fetch models (1.3 GB)."
 ML_HOW = "Reinstall the tool: install guide, section 4."
 GPU_HOW = "Check driver and ROCm: install guide, section 2."
 OPENMVS_HOW = "Meshes only: install guide, section 3b."
+FINISH_HOW = "Finished asset only: install guide, section 3d."
 NOTHING_HOW = "Nothing to do."
 PYCOLMAP_HOW = "Reinstall the tool (install guide, section 4)."
 MORE = {
@@ -68,6 +69,8 @@ MORE = {
     GPU_HOW: "Check the graphics driver and ROCm as the install guide describes (section 2). "
     "Masks need a supported AMD graphics card.",
     OPENMVS_HOW: "Only needed for meshes: build it as the install guide describes (section 3b).",
+    FINISH_HOW: "Only needed for the finished asset: add the finishing extra (Open3D and xatlas) "
+    "as the install guide describes (section 3d). Or untick Finished asset on Process.",
     PYCOLMAP_HOW: "Install the tool again as the install guide describes (section 4).",
     NOTHING_HOW: "Nothing to do: the tool works around these faults.",
 }  # fmt: skip
@@ -82,6 +85,7 @@ KNOWN: list[tuple[str, str, str, str, bool]] = [
     ("AMD GPUs", "Graphics card", "runs the masking models", GPU_HOW, True),
     ("ROCm", "ROCm", "runs the masking models", GPU_HOW, True),
     ("OpenMVS", "OpenMVS", "textured meshes (optional)", OPENMVS_HOW, False),
+    ("Finish extra", "Finishing extra", "makes finished assets (optional)", FINISH_HOW, False),
     ("pycolmap", "pycolmap", "adds photos later (optional)", PYCOLMAP_HOW, False),
     ("GPU visible", "Graphics card seen", "runs the masking models", GPU_HOW, True),
     ("GPU", "GPU self-test", "known GPU faults (info)", NOTHING_HOW, False),

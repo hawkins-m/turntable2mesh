@@ -1390,6 +1390,12 @@ def run_cmd(
                               T.parse_sets(sets or []))  # fmt: skip
         except T.TargetError as e:
             raise _fail(str(e)) from e
+        if "finish" in res_t.targets:  # said now, not after hours of masks, solve and mesh
+            from turntable2mesh import finish as F
+
+            if gone := F.missing_libs():
+                raise _fail(f"finished asset: {', '.join(gone)} not installed: {F.EXTRA_HINT}, "
+                            "or leave the finished asset out of this run")  # fmt: skip
         T.apply(proj, res_t)
         T.record_run(proj, res_t)
     ev.emit("targets", **res_t.record())

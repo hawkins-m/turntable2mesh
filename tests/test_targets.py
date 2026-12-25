@@ -251,8 +251,10 @@ def fake_finish(fake_run, monkeypatch):
     """fake_run plus a mesh and a finish stage that record their calls (finish: its params)."""
     import json
 
+    import turntable2mesh.finish as extra
     from turntable2mesh.stages import finish, mesh
 
+    monkeypatch.setattr(extra, "missing_libs", lambda: [])  # the same with or without the extra
     proj, calls = fake_run
     monkeypatch.setattr(mesh, "run", lambda p, params, force=False, **kw: calls.append("mesh")
                         or [])  # fmt: skip
@@ -309,3 +311,19 @@ def test_run_finish_target_failure_is_reported(fake_finish, monkeypatch):
     monkeypatch.setattr(finish, "run", boom)
     r = CliRunner().invoke(app, ["run", str(proj.root), "--targets", "finish"])
     assert r.exit_code == 1 and "the finish extra is not installed" in r.output
+
+
+def test_run_without_the_finish_extra_stops_before_any_stage(fake_finish, monkeypatch):
+    import turntable2mesh.finish as extra
+    from turntable2mesh.app import outcome
+
+    proj, calls = fake_finish
+    monkeypatch.setattr(extra, "missing_libs", lambda: ["open3d", "xatlas"])
+    r = CliRunner().invoke(app, ["run", str(proj.root), "--targets", "colmap,finish"])
+    assert r.exit_code == 1 and calls == []
+    assert "open3d, xatlas not installed" in r.output and "uv sync --extra finish" in r.output
+    said = r.output.strip().splitlines()[-1]
+    b = outcome.explain(None, ["run"], "", outcome.FAILED, 1, [said], None)
+    assert b.fix == outcome.SETUP  # the window sends the user to Check setup, which lists it
+    # a run without the finished asset doesn't need the extra
+    assert CliRunner().invoke(app, ["run", str(proj.root), "--targets", "mesh"]).exit_code == 0

@@ -339,6 +339,19 @@ def check_openmvs() -> list[Check]:
     return [Check("OpenMVS", True, text)]
 
 
+def check_finish() -> list[Check]:
+    """The `finish` extra is optional (finished asset only): missing is reported, not a failure."""
+    from turntable2mesh import finish
+
+    missing = finish.missing_libs()
+    if missing:
+        return [Check("Finish extra", False,
+                      f"{', '.join(missing)} not installed (needed for the finished asset only)",
+                      "uv sync --extra finish (docs/INSTALL.md 3d)", affects_exit=False,
+                      absent=True)]  # fmt: skip
+    return [Check("Finish extra", True, ", ".join(finish.LIBS))]
+
+
 def check_brush(cfg: dict) -> list[Check]:
     """Which Brush the config names (splats only: never fails `doctor`), and a warning when it
     is the stock release while a patched build with a provenance record is on this machine."""
@@ -373,6 +386,7 @@ def run_all(runner: Runner = run, cfg: dict | None = None) -> list[Check]:
         + check_ml(sam2_model, runner)
         + check_weights(cfg)
         + check_openmvs()
+        + check_finish()
         + check_brush(cfg)
         + check_pycolmap()
         + check_blas(runner, blas_setting(cfg))
